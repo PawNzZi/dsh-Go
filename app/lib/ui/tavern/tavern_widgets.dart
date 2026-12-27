@@ -28,6 +28,7 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'tavern_deepseek_import.dart';
 import 'tavern_import_files.dart';
+import 'tavern_lorebooks_page.dart' show tavernLorebooksProvider;
 
 /// The card picture, or — for a card without one — a quiet field in the
 /// theme's container colour with the name's first character.
@@ -226,6 +227,7 @@ Future<TavernCharacter?> importSampleTavernCard(BuildContext context, WidgetRef 
     final character = await ref
         .read(tavernProvider)
         .importCard(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), fileName: 'sample_innkeeper.json');
+    if (context.mounted) ref.invalidate(tavernLorebooksProvider);
     messenger.showSnackBar(SnackBar(content: Text(l10n.tavernImported(character.name))));
     return character;
   } on Object {
@@ -421,6 +423,7 @@ Future<TavernCharacter?> importTavernCardFromLink(BuildContext context, WidgetRe
   }
   try {
     final character = await tavern.importCard(bytes, fileName: name);
+    if (context.mounted) ref.invalidate(tavernLorebooksProvider);
     messenger.showSnackBar(SnackBar(content: Text(l10n.tavernImported(character.name))));
     return character;
   } on TavernImportError catch (e) {

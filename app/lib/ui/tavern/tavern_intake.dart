@@ -17,6 +17,7 @@ import '../../links/app_links.dart';
 import '../../tavern/tavern_file_kind.dart';
 import '../../tavern/tavern_provider.dart';
 import 'tavern_character_page.dart';
+import 'tavern_lorebooks_page.dart' show tavernLorebooksProvider;
 
 /// Whether [file] (named [name] by its sender) is a character card. Reads the
 /// file; cards are a few MB at most.
@@ -43,6 +44,7 @@ Future<void> openTavernCardFile(BuildContext context, WidgetRef ref, File file, 
   final navigator = Navigator.of(context);
   try {
     final character = await ref.read(tavernProvider).importCard(await file.readAsBytes(), fileName: name);
+    if (context.mounted) ref.invalidate(tavernLorebooksProvider);
     messenger?.showSnackBar(SnackBar(content: Text(l10n.tavernImported(character.name))));
     unawaited(navigator.push(TavernCharacterPage.route(character.id)));
   } on TavernImportError catch (e) {

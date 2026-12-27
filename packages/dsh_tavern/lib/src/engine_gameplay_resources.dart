@@ -213,6 +213,7 @@ List<WorldInfoBook> _mergeGameplayBooks(
   List<WorldInfoBook> embedded,
   _GameplayResources resources,
 ) {
+  _selectImportedBooks(linked, embedded);
   final legacyIds = {
     for (final book in [...linked, ...embedded]) book.id,
   };

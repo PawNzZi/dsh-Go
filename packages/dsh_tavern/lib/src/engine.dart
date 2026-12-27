@@ -160,6 +160,7 @@ part 'engine_script_avatars.dart';
 part 'engine_script_book_directory.dart';
 part 'engine_script_book_bindings.dart';
 part 'engine_deepseek_import.dart';
+part 'engine_embedded_book.dart';
 part 'slash/st_name_matching.dart';
 part 'slash/st_message_bias.dart';
 
@@ -1199,7 +1200,11 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
     );
     _characterCache = null;
     _cacheCharacterRecord(stored.id, stored);
-    _notifyLists();
+    try {
+      await _publishEmbeddedBook(stored);
+    } finally {
+      _notifyLists();
+    }
     return stored.toCharacter(regexDiagnostics: diagnostics);
   });
 

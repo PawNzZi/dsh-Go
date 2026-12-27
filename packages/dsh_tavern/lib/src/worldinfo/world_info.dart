@@ -1140,7 +1140,9 @@ class WorldInfoEngine {
               }
               reason = external.contains(entry.identity)
                   ? const _MatchReason('external')
-                  : entry.constant && !entry.useRegex
+                  // Some card exporters set use_regex on every entry, even
+                  // constants with no pattern. Only real keys need matching.
+                  : entry.constant && (!entry.useRegex || entry.keys.isEmpty)
                   ? const _MatchReason('constant')
                   : sticky
                   ? const _MatchReason('sticky')
