@@ -68,9 +68,31 @@ permissions:
   contents: read
 
 jobs:
+  prepare:
+    if: ${{ !inputs.use_signing }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.snapshot_ref || github.sha }}
+          persist-credentials: false
+      - name: Compose the locked iOS runtime and gather native sources
+        run: |
+          bash tooling/ios/prepare-engine.sh
+          tar -cf "$RUNNER_TEMP/ios-engine.tar" -C app/ios Engine
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ios-engine
+          path: ${{ runner.temp }}/ios-engine.tar
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
   # This app also needs the bundled Node and iSH frameworks. A plain
   # flutter build ios would omit their project-specific preparation.
   build:
+    needs: prepare
     if: ${{ !inputs.use_signing }}
     uses: ./.github/workflows/ios-compile.yml
     with:

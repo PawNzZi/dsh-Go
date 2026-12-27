@@ -213,9 +213,22 @@ jobs:
           python3 -B runtime/tests/ohos/host-core.py --ios --out "$RUNNER_TEMP/host-core-ios"
           python3 -B runtime/tests/ohos/host-core.py --out "$RUNNER_TEMP/host-core-hap"
 
+      - name: Download prepared iOS runtime for Builder
+        if: inputs.builder_archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ios-engine
+          path: ${{ runner.temp }}
+
       - name: Prepare the engine
         id: prepare
         run: |
+          if [[ "${{ inputs.builder_archive }}" == "true" ]]; then
+            tar -xf "$RUNNER_TEMP/ios-engine.tar" -C app/ios
+            test -f app/ios/Engine/.ready
+            test -s app/ios/Engine/runtime.zip
+            exit 0
+          fi
           python3 --version
           log="$(mktemp)"
           if ! bash tooling/ios/prepare-engine.sh 2>&1 | tee "$log"; then
