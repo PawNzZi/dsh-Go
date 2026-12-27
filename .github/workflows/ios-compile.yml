@@ -257,14 +257,26 @@ jobs:
 
       - name: Install the iSH build tools
         run: |
-          # Homebrew ships ld.lld in its own formula now, not with llvm.
-          brew install llvm lld
           python3 -m venv "$RUNNER_TEMP/ish-tools"
-          "$RUNNER_TEMP/ish-tools/bin/pip" install meson==1.7.2 ninja==1.11.1.4
-          echo "$RUNNER_TEMP/ish-tools/bin" >> "$GITHUB_PATH"
-          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
-          echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
-          PATH="$(brew --prefix lld)/bin:$PATH" ld.lld --version
+          bin="$RUNNER_TEMP/ish-tools/bin"
+          "$bin/pip" install meson==1.7.2 ninja==1.11.1.4
+          if [[ "$RUNNER_ARCH" == "X64" ]]; then
+            # Intel macOS has no current Homebrew LLVM bottles. Use the
+            # image's LLVM and Rust's bundled LLD for the arm64 Linux vDSO.
+            llvm="$(brew --prefix llvm@20)/bin"
+            "$llvm/clang" --version
+            host="$(rustc -vV | awk '/^host:/ {print $2}')"
+            lld="$(rustc --print sysroot)/lib/rustlib/$host/bin/rust-lld"
+            test -x "$lld"
+            ln -s "$lld" "$bin/ld.lld"
+            "$bin/ld.lld" --version
+            echo "$llvm" >> "$GITHUB_PATH"
+          else
+            brew install llvm lld
+            echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+            echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+          fi
+          echo "$bin" >> "$GITHUB_PATH"
 
       - name: Identify the pinned iSH build inputs
         id: ish-inputs
