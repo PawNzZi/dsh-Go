@@ -25,6 +25,14 @@ on:
         default: false
   workflow_call:
     inputs:
+      snapshot_ref:
+        description: Source snapshot provided by the iOS Builder CLI
+        type: string
+        default: ''
+      builder_archive:
+        description: Publish under the artifact name expected by iOS Builder
+        type: boolean
+        default: false
       regression_only:
         type: boolean
         default: false
@@ -159,6 +167,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.snapshot_ref || github.sha }}
           # The engine checks use the app assets and their own fixtures.
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -607,9 +616,9 @@ jobs:
         if: ${{ !inputs.regression_only && !cancelled() && steps.prepare.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ios-unsigned-ipa
+          name: ${{ inputs.builder_archive && 'ipa' || 'ios-unsigned-ipa' }}
           path: ${{ runner.temp }}/DSH-Go-unsigned.ipa
-          if-no-files-found: ignore
+          if-no-files-found: error
           compression-level: 0
           retention-days: 14
 

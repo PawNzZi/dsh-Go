@@ -1,0 +1,18 @@
+{
+  "project": "dsh-Go",
+  "platform": "ios",
+  "github": {
+    "owner": "PawNzZi",
+    "repo": "dsh-Go"
+  },
+  "provider": "github",
+  "ios": {
+    "path": "app/ios",
+    "scheme": "Runner",
+    "bundleId": "io.github.ccch1mneyyy.dshgo",
+    "configuration": "Release"
+  },
+  "flutter": {
+    "version": "3.47.7"
+  }
+}
