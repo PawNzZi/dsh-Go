@@ -148,8 +148,10 @@ class _TavernHomePageState extends ConsumerState<TavernHomePage> with SingleTick
     final characters = ref.watch(tavernCharactersProvider);
     final chats = ref.watch(tavernChatsProvider(null)).value ?? const [];
     final byId = {for (final c in characters.value ?? const <TavernCharacter>[]) c.id: c};
+    final standalone = ref.watch(standaloneTavernProvider);
     return AppPage(
       title: l10n.tavernTitle,
+      leading: standalone && ModalRoute.of(context)?.isFirst == true ? const SizedBox(width: 44) : null,
       actions: [
         GlassIconButton(
           key: const ValueKey('tavern-import'),
@@ -157,8 +159,7 @@ class _TavernHomePageState extends ConsumerState<TavernHomePage> with SingleTick
           tooltip: l10n.tavernImport,
           onPressed: () => unawaited(_import()),
         ),
-        if (!ref.watch(standaloneTavernProvider))
-          const ModeKey(current: AppMode.tavern, size: 44, tier: GlassTier.chrome),
+        if (!standalone) const ModeKey(current: AppMode.tavern, size: 44, tier: GlassTier.chrome),
       ],
       slivers: [
         SliverToBoxAdapter(
