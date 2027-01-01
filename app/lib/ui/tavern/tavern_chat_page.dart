@@ -486,7 +486,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     _voice.addListener(_reportVoice);
     _live.addListener(_feedCanvasOnBeat);
     _live.addListener(_feelBeat);
-    _watchAppChannel();
+    if (!ref.read(standaloneTavernProvider)) _watchAppChannel();
   }
 
   /// The on-device engine's providers, followed while this tavern has no model.
@@ -946,10 +946,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
                 _finish(
                   error: l10n.tavernFiltered,
                   calm: true,
-                  action: (
-                    label: l10n.tavernRegenerate,
-                    onPressed: () => _runReply(message.nodeId),
-                  ),
+                  action: (label: l10n.tavernRegenerate, onPressed: () => _runReply(message.nodeId)),
                 );
               default:
                 if (_overCost(message) case final over?) {
@@ -1170,14 +1167,14 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   /// (lib/usage/usage_stats.dart), and in today's square of 过去一年的对话 when
   /// they [said] something. Not in the preview.
   void _countMessage({required bool said}) {
-    if (_tavern is TavernPreview) return;
+    if (_tavern is TavernPreview || ref.read(standaloneTavernProvider)) return;
     ref.read(usageStatsProvider.notifier).count(UsageCount.tavern);
     if (said) ref.read(talkDaysProvider.notifier).count();
   }
 
   /// The tokens [message]'s provider reported, when it did; never estimated.
   void _countTokens(TavernMessage message) {
-    if (_tavern is TavernPreview || !mounted) return;
+    if (_tavern is TavernPreview || !mounted || ref.read(standaloneTavernProvider)) return;
     if (message.reportedUsage case final usage?) {
       ref.read(usageStatsProvider.notifier).tokens(usage.promptTokens, usage.completionTokens);
     }
@@ -1318,8 +1315,10 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
         'anchor_changed' => l10n.tavernToolFailAnchor,
         _ => detail == null ? l10n.tavernToolFail : l10n.tavernToolFailDetail(detail),
       },
-      TavernFailure.noKey => l10n.tavernErrorNoKey,
-      TavernFailure.badKey => l10n.tavernErrorBadKey,
+      TavernFailure.noKey =>
+        detail == 'channel_storage_unavailable' ? l10n.tavernKeyStorageError : l10n.tavernErrorNoKey,
+      TavernFailure.badKey =>
+        detail?.startsWith('HTTP 403:') == true ? l10n.tavernErrorForbidden : l10n.tavernErrorBadKey,
       TavernFailure.busy => l10n.tavernErrorBusy,
       TavernFailure.network => l10n.tavernErrorNetwork,
       TavernFailure.contextTooLong => l10n.tavernErrorTooLong,
@@ -1476,7 +1475,9 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     final messenger = ScaffoldMessenger.of(context);
     // Yours with no reply still counts in 过去一年的对话, even if the page has
     // gone by the time it is kept; narration isn't a turn.
-    final talk = narrate || _tavern is TavernPreview ? null : ref.read(talkDaysProvider.notifier);
+    final talk = narrate || _tavern is TavernPreview || ref.read(standaloneTavernProvider)
+        ? null
+        : ref.read(talkDaysProvider.notifier);
     _takeDraft();
     try {
       if (narrate) {
@@ -1578,9 +1579,8 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   }
 
   void _runReply(String nodeId, {bool continuing = false}) {
-    Stream<TavernEvent> start() => continuing
-        ? _tavern.continueReply(widget.chatId, nodeId)
-        : _tavern.regenerate(widget.chatId, nodeId);
+    Stream<TavernEvent> start() =>
+        continuing ? _tavern.continueReply(widget.chatId, nodeId) : _tavern.regenerate(widget.chatId, nodeId);
     _run(() {
       if (_groupChat || _mvuOn == null || _mvuSettled) return start();
       _waitingMvuReply = true;
@@ -2130,7 +2130,8 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
         : ref.watch(tavernLive2dProvider(characterId)).value;
     if (live2d != _failedStage) _failedStage = null;
     final revealRate = ref.watch(tavernSettingsProvider.select((s) => s.textSpeed.charactersPerSecond));
-    final holdPage = layout == TavernLayout.visualNovel && ref.watch(tavernSettingsProvider.select((s) => s.vnHoldPage));
+    final holdPage =
+        layout == TavernLayout.visualNovel && ref.watch(tavernSettingsProvider.select((s) => s.vnHoldPage));
     final islands = render == null
         ? ref.watch(tavernSettingsProvider.select((s) => s.islands))
         : render != TavernRender.text;
@@ -2357,7 +2358,8 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
                       if (metrics != null && metrics.axis == Axis.vertical) {
                         // A layout correction can start a ballistic scroll synchronously.
                         // Let the ensuing metrics notification update the chrome after layout.
-                        if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) return false;
+                        if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks)
+                          return false;
                         // Shaded whenever the story is longer than the screen, at either
                         // end too: the oldest message sits close under the header and an
                         // overscroll pulls the text under it.
@@ -3643,12 +3645,7 @@ class _StreamingReplyState extends State<_StreamingReply> {
           builder: (context) {
             final (:reasoning, :active) = _reasoning.value;
             if (reasoning.isEmpty) return const SizedBox.shrink();
-            return ThinkingPill(
-              reasoning: reasoning,
-              active: active,
-              streaming: true,
-              meta: _clock,
-            );
+            return ThinkingPill(reasoning: reasoning, active: active, streaming: true, meta: _clock);
           },
         ),
         ValueListenableBuilder<bool>(

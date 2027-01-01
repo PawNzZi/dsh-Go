@@ -27,7 +27,7 @@ final tavernProvider = Provider<Tavern>((ref) {
       support,
       modelClient: TavernModelClient(
         onUsageSettled: (report, {required partial}) {
-          if (!ref.mounted) return;
+          if (!ref.mounted || ref.read(standaloneTavernProvider)) return;
           final fields = report?.fields;
           Object? read(String key) => switch (fields?[key]) {
             {'state': 'invalid'} => -1,
@@ -68,8 +68,21 @@ TavernModelConfig tavernModelConfig(
     TavernModelConfig? auxiliary,
   }) => TavernModelConfig(
     apiKey: () async {
-      final key = (channel == null ? appKey() : await keys.read(channel.id))?.trim();
-      return key == null || key.isEmpty ? null : key;
+      if (channel == null) return TavernModelClient.normalizeKey(appKey());
+      const unavailable = TavernModelException(TavernFailure.noKey, 'channel_storage_unavailable');
+      if (channel.missingHeaders) throw unavailable;
+      String? key;
+      try {
+        key = TavernModelClient.normalizeKey(await keys.read(channel.id));
+        if (key == null && channel.expectsKey) {
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+          key = TavernModelClient.normalizeKey(await keys.read(channel.id));
+        }
+      } on Exception {
+        throw unavailable;
+      }
+      if (channel.expectsKey && key == null) throw unavailable;
+      return key;
     },
     baseUrl: channel?.baseUrl ?? tavernDeepSeekBaseUrl,
     model: model,

@@ -37103,6 +37103,12 @@ class L10nRu extends L10n {
   String get tavernKeyMissingAction => 'Настроить';
 
   @override
+  String get tavernErrorForbidden => 'Доступ запрещён (403). Проверьте права на модель и адрес сервера.';
+
+  @override
+  String get tavernKeyStorageError => 'Хранилище недоступно. Разблокируйте устройство и повторите попытку.';
+
+  @override
   String get tavernErrorBadKey => 'API-ключ отклонён — проверьте его в настройках';
 
   @override

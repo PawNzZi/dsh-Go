@@ -35748,6 +35748,12 @@ class L10nEn extends L10n {
   String get tavernKeyMissingAction => 'Set up';
 
   @override
+  String get tavernErrorForbidden => 'Chat request denied (403). Check model access and the endpoint.';
+
+  @override
+  String get tavernKeyStorageError => 'Secure storage unavailable. Unlock the device and retry.';
+
+  @override
   String get tavernErrorBadKey => 'The API key was refused; check it in Settings';
 
   @override

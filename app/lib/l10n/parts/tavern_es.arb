@@ -33,6 +33,8 @@
   "tavernErrorNoKey": "Configura primero un modelo en los ajustes de la Taberna: añade una clave API de DeepSeek o un canal propio",
   "tavernKeyMissing": "Aún sin modelo: añade una clave de DeepSeek o un canal",
   "tavernKeyMissingAction": "Configurar",
+  "tavernErrorForbidden": "Solicitud denegada (403). Comprueba los permisos del modelo y la URL.",
+  "tavernKeyStorageError": "Almacenamiento seguro no disponible. Desbloquea el dispositivo y vuelve a intentarlo.",
   "tavernErrorBadKey": "La clave API fue rechazada; revísala en los ajustes",
   "tavernErrorBusy": "El modelo está ocupado ahora; inténtalo de nuevo en un momento",
   "tavernErrorNetwork": "No se pudo conectar; revisa tu conexión y reintenta",

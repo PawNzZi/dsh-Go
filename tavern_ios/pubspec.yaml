@@ -1,0 +1,104 @@
+name: tavern
+description: Standalone iOS Tavern
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.3
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
+  clock: ^1.1.3
+  flutter_riverpod: ^3.4.3
+  shared_preferences: ^2.5.6
+  shared_preferences_platform_interface: ^2.4.2
+  sqlite3: ^3.9.1
+  flutter_secure_storage: ^11.2.0
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
+  gpt_markdown: ^1.4.0
+  val_latex_flutter: ^0.1.3
+  re_highlight: ^0.0.3
+  path_provider: ^2.1.6
+  url_launcher: ^6.3.3
+  dsh_client:
+    path: ../packages/dsh_client
+  dsh_remote:
+    path: ../packages/dsh_remote
+  dsh_tavern:
+    path: ../packages/dsh_tavern
+  share_plus: ^13.3.1
+  dartssh2:
+    path: ../packages/dartssh2
+  connectivity_plus: ^7.3.2
+  image_picker: ^1.2.4
+  image_picker_android: ^0.8.13
+  image_picker_platform_interface: ^2.11.0
+  file_picker: ^13.1.0
+  file_selector_platform_interface: ^2.7.0
+  crypto: ^3.0.7
+  sherpa_onnx: 1.13.4
+  cryptography: ^2.9.0
+  timezone: ^0.11.2
+  yaml: ^3.1.4
+  xterm: ^4.0.0
+  http: ^1.6.0
+  html: ^0.15.6
+  pointycastle: ^4.0.0
+  flutter_webrtc: ^1.6.3
+  archive: ^4.6.0
+  image: 4.12.0
+  mobile_scanner: ^7.5.0
+  window_manager: 0.5.2
+  tray_manager: 0.5.3
+  screen_retriever: 0.2.2
+  ffi: ^2.2.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  webview_flutter_platform_interface: any
+flutter:
+  generate: true
+  uses-material-design: true
+  shaders:
+    - shaders/fx/voice_ring_refract.frag
+    - shaders/fx/metal_liquid.frag
+    - shaders/fx/distortion_wave_lens.frag
+    - shaders/fx/distortion_wave_band.frag
+    - shaders/fx/img_fx_field.frag
+    - shaders/fx/img_fx_mosaic.frag
+    - shaders/fx/progressive_blur.frag
+  fonts:
+    - family: DshIcons
+      fonts:
+        - asset: assets/fonts/DshIcons.ttf
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-Regular.ttf
+        - asset: assets/fonts/JetBrainsMono-Italic.ttf
+          style: italic
+        - asset: assets/fonts/JetBrainsMono-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/JetBrainsMono-Bold.ttf
+          weight: 700
+    - family: WhaleIslandSerif
+      fonts:
+        - asset: assets/fonts/WhaleIslandSerif-Regular.ttf
+        - asset: assets/fonts/WhaleIslandSerif-SemiBold.ttf
+          weight: 600
+    - family: WhaleIslandItalic
+      fonts:
+        - asset: assets/fonts/WhaleIslandItalic.ttf
+          style: italic
+  assets:
+    - assets/tavern/
+    - assets/islands/
+    - assets/whale/
+    - assets/sounds/
+    - assets/companion/
+    - assets/licenses/
+    - assets/tiles/glassy/

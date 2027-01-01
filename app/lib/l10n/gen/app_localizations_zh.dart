@@ -33966,6 +33966,12 @@ class L10nZh extends L10n {
   String get tavernKeyMissingAction => '去配置';
 
   @override
+  String get tavernErrorForbidden => '服务拒绝了对话请求（403），请检查渠道的模型权限和接口地址';
+
+  @override
+  String get tavernKeyStorageError => '无法读写安全存储，请解锁设备后重试';
+
+  @override
   String get tavernErrorBadKey => 'API Key 不对，去设置里检查一下';
 
   @override

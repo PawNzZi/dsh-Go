@@ -6,10 +6,14 @@
 import 'dart:async';
 
 import 'package:dsh_tavern/dsh_tavern.dart' show TavernReasoningEffort;
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'tavern_channels.dart';
+
+/// The standalone target has no host engine or app mode switcher.
+final standaloneTavernProvider = Provider<bool>((ref) => false);
 
 /// [TavernSettings.auxiliary] for DeepSeek's flash with the app's key.
 const tavernAuxiliaryDeepSeek = 'deepseek';
@@ -232,9 +236,11 @@ class TavernSettingsController extends Notifier<TavernSettings> {
   static const lowPowerKey = 'tavern.lowPower';
   static const costAlertKey = 'tavern.costAlert';
 
+  late Future<void> _ready;
+
   @override
   TavernSettings build() {
-    unawaited(_load());
+    _ready = _load();
     return const TavernSettings();
   }
 
@@ -280,19 +286,23 @@ class TavernSettingsController extends Notifier<TavernSettings> {
   }
 
   Future<void> setModel(String model) async {
+    if (!state.loaded) await _ready;
     state = state.copyWith(model: model);
     await _save((prefs) => prefs.setString(modelKey, model));
   }
 
   /// Uses [id]'s channel from now on; null goes back to DeepSeek's own.
   Future<void> setChannel(String? id) async {
+    if (!state.loaded) await _ready;
     state = state.copyWith(channel: id);
+    if (state.activeChannel?.missingHeaders == true) unawaited(recoverHeaders());
     await _save((prefs) => id == null ? prefs.remove(channelKey) : prefs.setString(channelKey, id));
   }
 
   /// Background requests to [id] ([TavernSettings.auxiliary]); null leaves
   /// them to the engine.
   Future<void> setAuxiliary(String? id) async {
+    if (!state.loaded) await _ready;
     state = state.copyWith(auxiliary: id);
     await _save((prefs) => id == null ? prefs.remove(auxiliaryKey) : prefs.setString(auxiliaryKey, id));
   }
@@ -300,12 +310,23 @@ class TavernSettingsController extends Notifier<TavernSettings> {
   /// Adds [channel], or replaces the one with its id. [key] replaces its key
   /// when given; empty removes it (an endpoint that needs none).
   Future<void> saveChannel(TavernChannel channel, {String? key}) async {
+    if (!state.loaded) await _ready;
     final keys = ref.read(tavernChannelKeysProvider);
+    final previous = state.channels.where((c) => c.id == channel.id).firstOrNull;
+    if (previous?.missingHeaders == true && channel.headers.isEmpty) {
+      throw const FormatException('Channel headers unavailable');
+    }
+    channel = channel.copyWith(
+      expectsKey: key == null ? previous?.expectsKey : key.isNotEmpty,
+      expectsHeaders: channel.headers.isNotEmpty,
+    );
     // A key cleared clears the headers too: they are written after it.
     if (key != null) {
       key.isEmpty ? await keys.delete(channel.id) : await keys.write(channel.id, key);
     }
-    await keys.writeHeaders(channel.id, channel.headers);
+    if (key == '' || previous == null || !mapEquals(previous.headers, channel.headers)) {
+      await keys.writeHeaders(channel.id, channel.headers);
+    }
     final channels = [...state.channels];
     final at = channels.indexWhere((c) => c.id == channel.id);
     at < 0 ? channels.add(channel) : channels[at] = channel;
@@ -411,9 +432,20 @@ class TavernSettingsController extends Notifier<TavernSettings> {
     await _save((prefs) => prefs.setDouble(costAlertKey, usd));
   }
 
-  /// [id]'s headers; none when the secure storage cannot be read (the
-  /// channel then fails at its endpoint, rather than every setting going and
-  /// DeepSeek's own being used instead).
+  /// Recover a temporarily locked keychain without changing the selection
+  /// or overwriting edits made while the read was in progress.
+  Future<void> recoverHeaders() async {
+    final keys = ref.read(tavernChannelKeysProvider);
+    for (final c in state.channels.where((c) => c.missingHeaders)) {
+      final headers = await _headersOf(keys, c.id);
+      if (!ref.mounted) return;
+      if (headers.isEmpty || !state.channels.any((item) => identical(item, c))) continue;
+      state = state.copyWith(
+        channels: [for (final item in state.channels) identical(item, c) ? c.copyWith(headers: headers) : item],
+      );
+    }
+  }
+
   static Future<Map<String, String>> _headersOf(TavernChannelKeys keys, String id) async {
     try {
       return await keys.readHeaders(id);

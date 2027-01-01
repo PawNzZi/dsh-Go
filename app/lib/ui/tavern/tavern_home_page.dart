@@ -12,6 +12,7 @@ import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/app_mode_state.dart';
 import '../../tavern/tavern_provider.dart';
+import '../../tavern/tavern_settings.dart';
 import '../../tavern/tavern_shelf.dart';
 import '../../tavern/tavern_quick_replies.dart';
 import '../bots/bot_format.dart' show shortTime;
@@ -156,7 +157,8 @@ class _TavernHomePageState extends ConsumerState<TavernHomePage> with SingleTick
           tooltip: l10n.tavernImport,
           onPressed: () => unawaited(_import()),
         ),
-        const ModeKey(current: AppMode.tavern, size: 44, tier: GlassTier.chrome),
+        if (!ref.watch(standaloneTavernProvider))
+          const ModeKey(current: AppMode.tavern, size: 44, tier: GlassTier.chrome),
       ],
       slivers: [
         SliverToBoxAdapter(
@@ -783,24 +785,24 @@ class _CharacterTile extends ConsumerWidget {
             ? null
             : feelPress(
                 () => unawaited(
-                showTavernActions(context, [
-                  (
-                    favorite ? AppIcons.favoriteActive : AppIcons.favorite,
-                    favorite ? l10n.tavernUnfavorite : l10n.tavernFavorite,
-                    () => unawaited(ref.read(tavernShelfProvider.notifier).setFavorite(character.id, !favorite)),
-                  ),
-                  (
-                    AppIcons.edit,
-                    context.l10n.commonEdit,
-                    () => unawaited(Navigator.of(context).push(TavernCharacterEditPage.route(character.id))),
-                  ),
-                  (
-                    AppIcons.delete,
-                    context.l10n.tavernDeleteCharacter,
-                    () => deleteTavernCharacter(context, ref, character),
-                  ),
-                ]),
-              ),
+                  showTavernActions(context, [
+                    (
+                      favorite ? AppIcons.favoriteActive : AppIcons.favorite,
+                      favorite ? l10n.tavernUnfavorite : l10n.tavernFavorite,
+                      () => unawaited(ref.read(tavernShelfProvider.notifier).setFavorite(character.id, !favorite)),
+                    ),
+                    (
+                      AppIcons.edit,
+                      context.l10n.commonEdit,
+                      () => unawaited(Navigator.of(context).push(TavernCharacterEditPage.route(character.id))),
+                    ),
+                    (
+                      AppIcons.delete,
+                      context.l10n.tavernDeleteCharacter,
+                      () => deleteTavernCharacter(context, ref, character),
+                    ),
+                  ]),
+                ),
               ),
         behavior: HitTestBehavior.opaque,
         // Gives under the finger as the app's cards do; the tap stays the detector's.

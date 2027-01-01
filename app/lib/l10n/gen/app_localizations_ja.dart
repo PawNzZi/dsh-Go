@@ -34118,6 +34118,12 @@ class L10nJa extends L10n {
   String get tavernKeyMissingAction => '設定する';
 
   @override
+  String get tavernErrorForbidden => 'チャットが拒否されました（403）。モデルの権限と接続先を確認してください';
+
+  @override
+  String get tavernKeyStorageError => '安全なストレージを利用できません。端末のロックを解除して再試行してください';
+
+  @override
   String get tavernErrorBadKey => 'APIキーが正しくありません。設定を確認してください';
 
   @override

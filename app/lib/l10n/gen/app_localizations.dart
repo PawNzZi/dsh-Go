@@ -62465,6 +62465,18 @@ abstract class L10n {
   /// **'去配置'**
   String get tavernKeyMissingAction;
 
+  /// No description provided for @tavernErrorForbidden.
+  ///
+  /// In zh, this message translates to:
+  /// **'服务拒绝了对话请求（403），请检查渠道的模型权限和接口地址'**
+  String get tavernErrorForbidden;
+
+  /// No description provided for @tavernKeyStorageError.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法读写安全存储，请解锁设备后重试'**
+  String get tavernKeyStorageError;
+
   /// No description provided for @tavernErrorBadKey.
   ///
   /// In zh, this message translates to:

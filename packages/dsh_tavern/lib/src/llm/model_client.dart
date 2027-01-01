@@ -278,7 +278,7 @@ class TavernModelClient {
       final headers = Map<String, String>.of(config.headers);
       key = await cancellation.wait(config.apiKey());
       cancellation.check();
-      key = key?.trim();
+      key = normalizeKey(key);
       if (key != null && key.isNotEmpty && cancellation is ModelRequestContext) {
         cancellation.observeResponseSecret(key);
       }
@@ -357,12 +357,7 @@ class TavernModelClient {
     try {
       cancellation.check();
       final request = http.AbortableRequest('POST', uri, abortTrigger: cancellation.whenCancelled)
-        ..headers.addAll({
-          'Content-Type': 'application/json',
-          for (final entry in headers.entries)
-            if (key == null || key.isEmpty || entry.key.toLowerCase() != 'authorization') entry.key: entry.value,
-          if (key != null && key.isNotEmpty) 'Authorization': 'Bearer $key',
-        })
+        ..headers.addAll({'Content-Type': 'application/json', ...authenticationHeaders(key, headers)})
         ..body = encodedBody;
       client = _clientFactory();
       cancellation.check();
@@ -580,6 +575,23 @@ class TavernModelClient {
         }
       }
     }
+  }
+
+  /// A pasted HTTP Authorization value and the bare key are equivalent.
+  static String? normalizeKey(String? value) {
+    final key = value?.trim().replaceFirst(RegExp(r'^Bearer\s+', caseSensitive: false), '').trim();
+    return key == null || key.isEmpty ? null : key;
+  }
+
+  /// Use the exact same precedence for discovery and generation, including
+  /// keyless channels using Basic authorization or an api-key header.
+  static Map<String, String> authenticationHeaders(String? value, Map<String, String> headers) {
+    final key = normalizeKey(value);
+    return {
+      for (final entry in headers.entries)
+        if (key == null || entry.key.toLowerCase() != 'authorization') entry.key: entry.value,
+      if (key != null) 'Authorization': 'Bearer $key',
+    };
   }
 
   /// Resolve both the model list and chat relative to the same API root.

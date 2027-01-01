@@ -33,6 +33,8 @@
   "tavernErrorNoKey": "先にタバーン設定でモデルを設定してください（DeepSeek APIキーを入力するか、チャンネルを追加）",
   "tavernKeyMissing": "モデルが未設定です。DeepSeekキーを入力するか、チャンネルを追加してください",
   "tavernKeyMissingAction": "設定する",
+  "tavernErrorForbidden": "チャットが拒否されました（403）。モデルの権限と接続先を確認してください",
+  "tavernKeyStorageError": "安全なストレージを利用できません。端末のロックを解除して再試行してください",
   "tavernErrorBadKey": "APIキーが正しくありません。設定を確認してください",
   "tavernErrorBusy": "モデルが混雑しています。しばらくしてから再試行してください",
   "tavernErrorNetwork": "接続できません。ネットワークを確認して再試行してください",

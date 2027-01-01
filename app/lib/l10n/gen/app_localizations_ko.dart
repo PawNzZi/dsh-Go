@@ -34184,6 +34184,12 @@ class L10nKo extends L10n {
   String get tavernKeyMissingAction => '설정하기';
 
   @override
+  String get tavernErrorForbidden => '채팅 요청이 거부되었습니다(403). 모델 권한과 주소를 확인하세요.';
+
+  @override
+  String get tavernKeyStorageError => '보안 저장소를 사용할 수 없습니다. 기기 잠금을 해제하고 다시 시도하세요.';
+
+  @override
   String get tavernErrorBadKey => 'API 키가 올바르지 않아요. 설정에서 다시 확인해 주세요';
 
   @override

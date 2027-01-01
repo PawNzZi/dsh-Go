@@ -177,9 +177,17 @@ class _TavernChannelEditPageState extends ConsumerState<TavernChannelEditPage> {
     _edits.addListener(() => _copyRevision++);
     if (widget.channel case final channel?) {
       unawaited(
-        ref.read(tavernChannelKeysProvider).read(channel.id).then((key) {
-          if (mounted) setState(() => _keyStored = key != null && key.isNotEmpty);
-        }),
+        ref
+            .read(tavernChannelKeysProvider)
+            .read(channel.id)
+            .then<void>(
+              (key) {
+                if (mounted) setState(() => _keyStored = key != null && key.isNotEmpty);
+              },
+              onError: (Object _) {
+                if (mounted) setState(() => _fetchNote = context.l10n.tavernKeyStorageError);
+              },
+            ),
       );
     }
   }
@@ -239,6 +247,8 @@ class _TavernChannelEditPageState extends ConsumerState<TavernChannelEditPage> {
       }
     } on TavernModelsException catch (e) {
       if (mounted && current()) setState(() => _fetchNote = l10n.tavernChannelFetchFailed(e.detail));
+    } on Exception {
+      if (mounted && current()) setState(() => _fetchNote = l10n.tavernKeyStorageError);
     } finally {
       if (mounted && _lookup == request) setState(() => _lookup = null);
     }
@@ -304,6 +314,9 @@ class _TavernChannelEditPageState extends ConsumerState<TavernChannelEditPage> {
     try {
       await controller.saveChannel(channel, key: widget.channel == null || key.isNotEmpty || _clearKey ? key : null);
       if (widget.channel == null) await controller.setChannel(channel.id);
+    } on Exception {
+      if (mounted) setState(() => _fetchNote = l10n.tavernKeyStorageError);
+      return;
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -332,7 +345,9 @@ class _TavernChannelEditPageState extends ConsumerState<TavernChannelEditPage> {
     final quiet = Theme.of(context).textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary);
     // The app's own OpenAI-compatible providers, offered as a starting point
     // for a new channel.
-    final source = widget.channel == null ? ref.watch(customProvidersProvider).value : null;
+    final source = widget.channel == null && !ref.watch(standaloneTavernProvider)
+        ? ref.watch(customProvidersProvider).value
+        : null;
     final appProviders = [
       for (final p in source?.providers ?? const <CustomProvider>[])
         if (p.api == ProviderApi.openaiCompletions && p.baseUrl.isNotEmpty) p,

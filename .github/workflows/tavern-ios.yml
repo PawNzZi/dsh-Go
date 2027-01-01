@@ -1,0 +1,68 @@
+name: Tavern iOS
+on:
+  push:
+    branches: [standalone/tavern-ios]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tavern-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    env:
+      FLUTTER_VERSION: 3.47.7
+      FLUTTER_SHA256: 17d39b000a5d0681e3f7b61a105a36f6f31dd41ab9073f625fd466f38035f901
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: sdk
+        with:
+          path: ~/flutter-ios-sdk
+          key: ${{ runner.os }}-${{ runner.arch }}-flutter-${{ env.FLUTTER_VERSION }}-${{ env.FLUTTER_SHA256 }}
+      - name: Install verified Flutter SDK
+        if: steps.sdk.outputs.cache-hit != 'true'
+        run: |
+          archive="flutter_macos_${FLUTTER_VERSION}-stable.zip"
+          curl -fL --retry 3 "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "$FLUTTER_SHA256  $RUNNER_TEMP/$archive" | shasum -a 256 -c -
+          mkdir -p ~/flutter-ios-sdk
+          unzip -q "$RUNNER_TEMP/$archive" -x 'flutter/bin/cache/artifacts/engine/android-*/*' -d ~/flutter-ios-sdk
+      - run: echo "$HOME/flutter-ios-sdk/flutter/bin" >> "$GITHUB_PATH"
+      - name: Prepare standalone target
+        working-directory: tavern_ios
+        run: |
+          flutter --version
+          python3 prepare.py
+          flutter pub get --enforce-lockfile
+          flutter gen-l10n
+      - name: Build unsigned iOS app
+        working-directory: tavern_ios
+        run: flutter build ios --release --no-codesign --no-pub --build-number "$GITHUB_RUN_NUMBER"
+      - name: Verify and package Tavern
+        run: |
+          mkdir Payload
+          cp -R tavern_ios/build/ios/iphoneos/Runner.app Payload/
+          app=Payload/Runner.app
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.pawnzzi.tavern
+          test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = 酒馆
+          test -x "$app/Runner"
+          test ! -e "$app/PlugIns"
+          test ! -e "$app/embedded.mobileprovision"
+          test -d "$app/Frameworks/App.framework/flutter_assets/assets/tavern"
+          ditto -c -k --keepParent Payload Tavern-unsigned.ipa
+          unzip -tq Tavern-unsigned.ipa
+          shasum -a 256 Tavern-unsigned.ipa
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ipa
+          path: Tavern-unsigned.ipa
+          compression-level: 0
+          if-no-files-found: error

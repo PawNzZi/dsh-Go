@@ -29,6 +29,8 @@ class TavernChannel {
     this.deepseek = false,
     this.reasoningEffort = TavernReasoningEffort.auto,
     this.headers = const {},
+    this.expectsKey = false,
+    this.expectsHeaders = false,
   });
 
   /// `c<microseconds>`, made once when it is added.
@@ -50,6 +52,12 @@ class TavernChannel {
   /// [TavernChannelKeys], never in preferences.
   final Map<String, String> headers;
 
+  // Non-secret presence flags distinguish a keyless service from a failed
+  // Keychain read. Old channels without these fields still load normally.
+  final bool expectsKey;
+  final bool expectsHeaders;
+  bool get missingHeaders => expectsHeaders && headers.isEmpty;
+
   /// `api.example.com`, for a row's second line.
   String get host => Uri.tryParse(baseUrl)?.host ?? baseUrl;
 
@@ -60,6 +68,8 @@ class TavernChannel {
     bool? deepseek,
     TavernReasoningEffort? reasoningEffort,
     Map<String, String>? headers,
+    bool? expectsKey,
+    bool? expectsHeaders,
   }) => TavernChannel(
     id: id,
     name: name ?? this.name,
@@ -68,6 +78,8 @@ class TavernChannel {
     deepseek: deepseek ?? this.deepseek,
     reasoningEffort: reasoningEffort ?? this.reasoningEffort,
     headers: headers ?? this.headers,
+    expectsKey: expectsKey ?? this.expectsKey,
+    expectsHeaders: expectsHeaders ?? this.expectsHeaders,
   );
 
   /// What preferences keep: everything but [headers].
@@ -77,6 +89,8 @@ class TavernChannel {
     'baseUrl': baseUrl,
     'model': model,
     'deepseek': deepseek,
+    if (expectsKey) 'expectsKey': true,
+    if (expectsHeaders) 'expectsHeaders': true,
     if (reasoningEffort != TavernReasoningEffort.auto) 'reasoningEffort': reasoningEffort.name,
   };
 
@@ -89,6 +103,8 @@ class TavernChannel {
         baseUrl: baseUrl,
         model: model,
         deepseek: json['deepseek'] == true,
+        expectsKey: json['expectsKey'] == true,
+        expectsHeaders: json['expectsHeaders'] == true,
         reasoningEffort:
             TavernReasoningEffort.values.asNameMap()[json['reasoningEffort']] ?? TavernReasoningEffort.auto,
       ),
@@ -217,7 +233,59 @@ class SecureTavernChannelKeys implements TavernChannelKeys {
   }
 }
 
-final tavernChannelKeysProvider = Provider<TavernChannelKeys>((ref) => const SecureTavernChannelKeys());
+/// Keep successful reads scoped to one running app and channel. A missing
+/// value is never cached. Editing/deleting invalidates any pending read.
+class TavernSessionKeys implements TavernChannelKeys {
+  TavernSessionKeys(this._vault);
+  final TavernChannelKeys _vault;
+  final _keys = <String, Future<String?>>{};
+
+  @override
+  Future<String?> read(String id) async {
+    final pending = _keys.putIfAbsent(id, () => _vault.read(id));
+    String? result;
+    try {
+      result = await pending;
+      if (!identical(_keys[id], pending)) throw const FormatException('Channel changed during read');
+      return result;
+    } finally {
+      if ((result == null || result.isEmpty) && identical(_keys[id], pending)) _keys.remove(id);
+    }
+  }
+
+  @override
+  Future<void> write(String id, String key) async {
+    _keys.remove(id);
+    await _vault.write(id, key);
+    if (await _vault.read(id) != key) {
+      _keys.remove(id);
+      throw const FormatException('Channel key was not saved');
+    }
+    _keys[id] = Future.value(key);
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    _keys.remove(id);
+    await _vault.delete(id);
+    _keys.remove(id);
+  }
+
+  @override
+  Future<Map<String, String>> readHeaders(String id) => _vault.readHeaders(id);
+
+  @override
+  Future<void> writeHeaders(String id, Map<String, String> headers) async {
+    await _vault.writeHeaders(id, headers);
+    if (!mapEquals(await _vault.readHeaders(id), headers)) {
+      throw const FormatException('Channel headers were not saved');
+    }
+  }
+}
+
+final tavernChannelKeysProvider = Provider<TavernChannelKeys>(
+  (ref) => TavernSessionKeys(const SecureTavernChannelKeys()),
+);
 
 /// `GET <root>/models`, the root found the way the engine finds
 /// `/chat/completions` from the same Base URL.
@@ -245,20 +313,10 @@ Future<List<String>> fetchTavernModels(
   http.Client? client,
 }) async {
   final own = client == null;
-  final hasKey = key != null && key.isNotEmpty;
   final http.Client c = client ?? http.Client();
   try {
     final response = await c
-        .get(
-          tavernModelsUrl(baseUrl),
-          headers: {
-            // The key is the Authorization when there is one; a keyless
-            // channel may bring its own (Basic, say).
-            for (final MapEntry(:key, :value) in headers.entries)
-              if (!hasKey || key.toLowerCase() != 'authorization') key: value,
-            if (hasKey) 'Authorization': 'Bearer $key',
-          },
-        )
+        .get(tavernModelsUrl(baseUrl), headers: TavernModelClient.authenticationHeaders(key, headers))
         .timeout(const Duration(seconds: 20));
     if (response.statusCode != 200) throw TavernModelsException('HTTP ${response.statusCode}');
     final body = jsonDecode(utf8.decode(response.bodyBytes));

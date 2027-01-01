@@ -20265,6 +20265,8 @@
   "tavernErrorNoKey": "先在酒馆设置里配好模型：填 DeepSeek API Key，或加一个渠道",
   "tavernKeyMissing": "还没配模型：填 DeepSeek Key，或加一个渠道",
   "tavernKeyMissingAction": "去配置",
+  "tavernErrorForbidden": "服务拒绝了对话请求（403），请检查渠道的模型权限和接口地址",
+  "tavernKeyStorageError": "无法读写安全存储，请解锁设备后重试",
   "tavernErrorBadKey": "API Key 不对，去设置里检查一下",
   "tavernErrorBusy": "模型现在有点忙，稍后再试",
   "tavernErrorNetwork": "连不上，检查网络后重试",

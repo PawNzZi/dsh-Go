@@ -36202,6 +36202,13 @@ class L10nEs extends L10n {
   String get tavernKeyMissingAction => 'Configurar';
 
   @override
+  String get tavernErrorForbidden => 'Solicitud denegada (403). Comprueba los permisos del modelo y la URL.';
+
+  @override
+  String get tavernKeyStorageError =>
+      'Almacenamiento seguro no disponible. Desbloquea el dispositivo y vuelve a intentarlo.';
+
+  @override
   String get tavernErrorBadKey => 'La clave API fue rechazada; revísala en los ajustes';
 
   @override

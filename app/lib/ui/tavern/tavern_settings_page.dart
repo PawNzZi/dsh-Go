@@ -57,7 +57,8 @@ List<Widget> tavernSettingsGroups(BuildContext context, WidgetRef ref) {
   final settings = ref.watch(tavernSettingsProvider);
   final stTheme = ref.watch(tavernStThemeProvider);
   final hasKey = ref.watch(settingsProvider.select((s) => s.hasApiKey));
-  final startup = ref.watch(appModeProvider.select((s) => s.startup));
+  final standalone = ref.watch(standaloneTavernProvider);
+  final startup = standalone ? AppMode.tavern : ref.watch(appModeProvider.select((s) => s.startup));
   final controller = ref.read(tavernSettingsProvider.notifier);
   final defaultPersona = ref.watch(tavernPersonaSelectionProvider(null)).value?.persona;
   final generation = ref.watch(tavernGenerationProvider).value ?? TavernGeneration.standard;
@@ -472,7 +473,17 @@ List<Widget> tavernSettingsGroups(BuildContext context, WidgetRef ref) {
       ),
     ],
   );
-  return [model, generating, const TavernToolPolicyGroup(), display, messages, safety, data, you, startupGroup];
+  return [
+    model,
+    generating,
+    const TavernToolPolicyGroup(),
+    display,
+    messages,
+    safety,
+    data,
+    you,
+    if (!standalone) startupGroup,
+  ];
 }
 
 /// What the room goes to, part by part.
