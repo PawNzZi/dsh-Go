@@ -539,9 +539,9 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
   var _closed = false;
   var _globalPresetUpdate = false;
   var _temporaryId = 0;
-  var _capturingBackup = false;
-  var _backupInProgress = false;
-  Completer<void>? _backupCaptureDone;
+  bool get _storePaused => _storageIdle != null;
+  var _storageBusy = false;
+  Completer<void>? _storageIdle;
 
   void _ensureOpen() {
     if (_closing || _closed) throw StateError('The tavern is closed.');
@@ -549,7 +549,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
 
   void _ensureAdmission() {
     _ensureOpen();
-    if (_capturingBackup) throw const TavernModelException(TavernFailure.busy, 'backup_capture_in_progress');
+    if (_storePaused) throw const TavernModelException(TavernFailure.busy, 'backup_capture_in_progress');
   }
 
   Future<T> _operation<T>(FutureOr<T> Function() action) {
@@ -903,6 +903,9 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
     _charactersChanged.add(null);
     _chatsChanged.add(null);
   }
+
+  @override
+  Future<List<TavernCardStorage>> characterStorage() => _operation(_library.storage);
 
   @override
   Stream<List<TavernCharacter>> watchCharacters() {
@@ -1645,14 +1648,21 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
       _importDeepSeekSessions(zipPath, sessionIds);
 
   @override
-  Future<List<TavernChatFile>> exportChat(String chatId, {String? fileName}) => _operation(() {
+  Future<List<TavernChatFile>> exportChat(String chatId, {String? fileName}) => _operation(() async {
+    final character = _store.groupChat(chatId) == null ? await _record(_store.chat(chatId).characterId) : null;
     final active = _turns[chatId];
     final usageOverrides = <String, TavernUsage?>{
       if (active != null && active.reply != null && active.toolRequests.length > 1)
         active.reply!.nodeId: active.inspection.reportedUsage,
     };
     return List<TavernChatFile>.unmodifiable([
-      for (final document in _chatCodec.exportChat(_store, chatId, fileName: fileName, usageOverrides: usageOverrides))
+      for (final document in _chatCodec.exportChat(
+        _store,
+        chatId,
+        fileName: fileName,
+        characterName: character?.card.name,
+        usageOverrides: usageOverrides,
+      ))
         TavernChatFile(fileName: document.fileName, bytes: document.encode()),
     ]);
   });
@@ -1693,43 +1703,8 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
       _operation(() => _store.recentToolTurns(chatId, limit: limit));
 
   @override
-  Future<List<TavernTreeNode>> tree(String chatId) => _operation(() {
-    final chat = _store.chat(chatId);
-    final nodes = _store.allNodes(chatId);
-    final byId = {for (final node in nodes) node.message.nodeId: node};
-    final currentPath = <String>{};
-    var id = chat.currentLeafId;
-    while (id != null) {
-      final node = byId[id];
-      if (node == null || !currentPath.add(id)) {
-        throw StateError('The selected message path is disconnected or cyclic.');
-      }
-      id = node.message.parentId;
-    }
-    final result = <TavernTreeNode>[];
-    for (final node in nodes) {
-      final message = node.message;
-      final own = node.extra['dshgo'];
-      final name = own is Map<String, Object?> ? own['branchName'] : null;
-      result.add(
-        TavernTreeNode(
-          nodeId: message.nodeId,
-          parentId: message.parentId,
-          role: message.role,
-          speaker: message.speaker,
-          preview: String.fromCharCodes(message.text.runes.take(64)),
-          at: message.at,
-          isCurrentPath: currentPath.contains(message.nodeId),
-          siblingIndex: message.siblingIndex,
-          siblingCount: message.siblingCount,
-          hidden: message.hidden,
-          branchName: name is String ? name : null,
-          speakerCharacterId: message.speakerCharacterId,
-        ),
-      );
-    }
-    return result;
-  });
+  Future<List<TavernTreeNode>> tree(String chatId) =>
+      _operation(() => ChatStore.readTree('${directory.path}/tavern.sqlite3', chatId));
 
   @override
   Future<Map<String, Object?>> readVariables(String chatId) => _operation(() {
@@ -2810,6 +2785,13 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
       own.remove('latestInspection');
     } else {
       own['latestInspection'] = value.nodeId == null ? {'snapshot': value.toJson()} : {'nodeId': value.nodeId};
+      if (_readMap(_document['settings'])['limitInspectionPrompts'] == true) {
+        if (value.status == TavernInspectionStatus.completed && value.prompt != null && value.nodeId != null) {
+          _store.retainRecentPrompts(own, value.chatId, value.nodeId!);
+        }
+      } else {
+        own.remove('recentPromptNodes');
+      }
     }
     return {...metadata, 'dshgo': own};
   }
@@ -3727,6 +3709,13 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
   );
 
   @override
+  Future<void> editReasoning(String chatId, String nodeId, String text) => _operation(
+    () => _withMutation(chatId, () {
+      _store.updateMessage(chatId, nodeId, reasoning: text, clearReasoning: text.isEmpty);
+    }).then((_) => _scripts.nativeMutation(chatId, 'MESSAGE_EDITED', nodeId: nodeId)),
+  );
+
+  @override
   Future<void> edit(String chatId, String nodeId, String text) => _operation(
     () => _withMutation(chatId, () async {
       final chat = _store.chat(chatId);
@@ -3747,7 +3736,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
       if (record == null && group == null) throw const TavernImportError('角色不存在。');
       final groupNames = group == null ? null : await _groups.captureNames(group);
       final data = record?.card.data ?? <String, Object?>{'name': target.message.speaker};
-      final selectedHistory = _historyTo(chatId, chat.currentLeafId);
+      final selectedHistory = _store.inputHistoryTo(chatId, chat.currentLeafId);
       final current = selectedHistory.any((node) => node.message.nodeId == nodeId);
       var terminal = current ? selectedHistory.last : target;
       while (!current && terminal.selectedChildId != null) {
@@ -3776,7 +3765,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
         settings,
         local,
         _globalVariables,
-        current ? selectedHistory : _historyTo(chatId, leaf),
+        current ? selectedHistory : _store.inputHistoryTo(chatId, leaf),
         _config,
         _clock(),
         _random,
@@ -3985,10 +3974,13 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
   }
 
   // Only full store.node snapshots belong here, never display/prompt views.
-  Map<String, Object?> _stateFromNode(String chatId, StoredNode node, {StoredChat? chat}) {
-    final own = node.extra['dshgo'];
+  Map<String, Object?> _stateFromNode(String chatId, StoredNode node, {StoredChat? chat}) =>
+      _stateFromExtra(chatId, node.message.nodeId, node.extra, chat: chat);
+
+  Map<String, Object?> _stateFromExtra(String chatId, String nodeId, Map<String, Object?> extra, {StoredChat? chat}) {
+    final own = extra['dshgo'];
     final override = own is Map<String, Object?> ? own['tavernState'] : null;
-    final state = override is Map<String, Object?> ? _copy(override) : _store.nodeState(chatId, node.message.nodeId);
+    final state = override is Map<String, Object?> ? _copy(override) : _store.nodeState(chatId, nodeId);
     // Older snapshots predate the explicit cache marker. Resolve their own
     // source header before a selection can replace the chat's current cache.
     if (!state.containsKey('stChatIdHash')) {
@@ -4105,7 +4097,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
       previousConfig: previousGameplay,
     );
     cancellation?.check();
-    final history = capturedHistory?.call(leaf) ?? _historyTo(chatId, leaf);
+    final history = capturedHistory?.call(leaf) ?? _store.inputHistoryTo(chatId, leaf);
     final presetRaw = _map(settings['preset']);
     final preset = ChatPreset({
       ...(presetRaw.isEmpty ? ChatPreset.stDefault().raw : presetRaw),
@@ -4300,7 +4292,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
         try {
           _ensureOpen();
           final profile = _TurnProfile.start();
-          if (_capturingBackup) {
+          if (_storePaused) {
             controller.add(TavernTurnFailed(TavernFailure.busy, detail: 'backup_capture_in_progress'));
             unawaited(controller.close());
             return;
@@ -4325,7 +4317,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
           var actorId = chat.characterId;
           var actorConfig = _config;
           if (group != null) {
-            final targetId = nodeId == null ? null : _store.node(chatId, nodeId).message.speakerCharacterId;
+            final targetId = nodeId == null ? null : _store.message(chatId, nodeId).speakerCharacterId;
             final member = group.members.where((item) => item.characterId == targetId).firstOrNull;
             if (member == null) {
               controller.add(TavernTurnFailed(TavernFailure.invalidParameters, detail: 'group_actor_not_in_roster'));
@@ -4351,13 +4343,16 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
           }
           final contextStarted = profile?.now;
           final sourceNodeId = nodeId ?? chat.currentLeafId;
-          final sourceNode = sourceNodeId == null ? null : _store.node(chatId, sourceNodeId);
-          final metadata = _chatCodec.metadataForCapturedNode(_store, chat, sourceNode);
-          final sourceState = sourceNode == null
+          // Hooks need the selected source metadata. The complete target,
+          // including its old request, is captured only after hook writes.
+          final sourceState = sourceNodeId == null
               ? _store.groupInitialState(chatId)
-              : _stateFromNode(chatId, sourceNode, chat: chat);
+              : _store.scriptNodeState(chatId, sourceNodeId);
+          final metadata = sourceNodeId == null
+              ? _chatCodec.metadataForCapturedNode(_store, chat, null)
+              : _chatCodec.metadataForState(chat, sourceState);
           final sourceFile =
-              sourceState['chatJsonlSourceFile'] ?? _map(_map(chat.metadata['dshgo'])['chatJsonl'])['rootFile'];
+              sourceState['chatJsonlSourceFile'] ?? _readMap(_readMap(chat.metadata['dshgo'])['chatJsonl'])['rootFile'];
           profile?.record('admission_context', contextStarted!);
           final running = _Turn(
             chat,
@@ -4444,7 +4439,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
         turn.metadata = _chatCodec.metadataForNode(_store, chatId, nodeId: turn.nodeId);
         final savedSource =
             _stateAt(chatId, turn.nodeId ?? turn.chat.currentLeafId)['chatJsonlSourceFile'] ??
-            _map(_map(turn.chat.metadata['dshgo'])['chatJsonl'])['rootFile'];
+            _readMap(_readMap(turn.chat.metadata['dshgo'])['chatJsonl'])['rootFile'];
         turn.sourceFile = savedSource is String ? savedSource : null;
         beforeGlobals = _globalVariables.revision;
         turn.originalVariables = _runtimeCopy(_liveVariables[chatId]?.values ?? turn.chat.variables);
@@ -4490,7 +4485,14 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
           ? _stateAt(chatId, null)
           : parent == null && turn.chat.currentLeafId == null && turn.kind != _TurnKind.regenerate
           ? _emptyChatState(turn.metadata)
+          : turn.kind == _TurnKind.continueReply
+          ? _stateFromNode(chatId, target!, chat: turn.chat)
           : _stateAt(chatId, parent);
+      // A regeneration uses the parent's history but the target's identity.
+      // Use the post-hook snapshot instead of decoding the same request again.
+      final identityState = turn.kind == _TurnKind.regenerate
+          ? _stateFromNode(chatId, target!, chat: turn.chat)
+          : state;
       if (turn.sourceFile != null) state['chatJsonlSourceFile'] = turn.sourceFile;
       final cached = _liveVariables[chatId];
       final local = turn.kind != _TurnKind.regenerate && cached != null && cached.leaf == parent
@@ -4644,7 +4646,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
         _random,
         _macroChatIdentity(
           turn.chat,
-          _stateAt(chatId, turn.nodeId ?? parent),
+          identityState,
           turn.metadata,
           turn.sourceFile,
           node: target ?? historyWindow?.identityNode ?? history.lastOrNull,
@@ -5692,7 +5694,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
           // A watcher can rebuild derived character indexes. Reads that
           // already started belong to the backup's admitted operations;
           // later reads wait outside that set, avoiding a backup/self wait.
-          final captureDone = _backupCaptureDone;
+          final captureDone = _storageIdle;
           if (captureDone != null) {
             await captureDone.future;
             continue;
@@ -5737,53 +5739,59 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
   }
 
   @override
-  Future<TavernBackupInfo> backup(String destinationPath) {
+  Future<TavernInspectionCleanup> cleanupInspectionPrompts() =>
+      _withIdleStore(() => InspectionStore.cleanup('${directory.path}/tavern.sqlite3'));
+
+  // Admit no new work until all prior operations have drained and a stable
+  // snapshot has been captured or the DB has been compacted.
+  Future<T> _withIdleStore<T>(Future<T> Function() work) {
     _ensureOpen();
-    if (_backupInProgress ||
+    if (_storageBusy ||
         _turns.isNotEmpty ||
         _groups.rounds.isNotEmpty ||
         _manualTools.isNotEmpty ||
         _directors.hasJobs) {
       return Future.error(const TavernModelException(TavernFailure.busy, 'backup_busy'));
     }
-    // Close admission before draining. Capture the prior operations BEFORE
-    // tracking this backup, otherwise it would wait on its own completion.
-    _capturingBackup = true;
-    _backupInProgress = true;
-    _backupCaptureDone = Completer<void>();
+    _storageIdle = Completer<void>();
+    _storageBusy = true;
     final admitted = List<Future<void>>.of(_operations);
-    return _trackOperation(_createBackup(destinationPath, admitted));
-  }
-
-  Future<TavernBackupInfo> _createBackup(String destinationPath, List<Future<void>> admitted) async {
-    backup_io.TavernBackupSnapshot? snapshot;
-    try {
+    return _trackOperation(() async {
       try {
         await Future.wait(admitted);
-        _authoringAuthority.reconcileLiveTickets();
-        if (_authoringAuthority.pendingState().hasPending) {
-          throw const TavernAuthoringException('pending_operation', 'The tavern has an unresolved file operation.');
-        }
-        snapshot = await backup_io.captureTavernBackup(
-          directory,
-          backupDatabase: _store.backupToFile,
-          createdAt: _clock(),
-        );
+        return await work();
       } finally {
-        _capturingBackup = false;
-        final captureDone = _backupCaptureDone;
-        _backupCaptureDone = null;
-        captureDone?.complete();
+        _resumeStore();
+        _storageBusy = false;
       }
+    }());
+  }
+
+  void _resumeStore() {
+    _storageIdle?.complete();
+    _storageIdle = null;
+  }
+
+  @override
+  Future<TavernBackupInfo> backup(String destinationPath) => _withIdleStore(() async {
+    _authoringAuthority.reconcileLiveTickets();
+    if (_authoringAuthority.pendingState().hasPending) {
+      throw const TavernAuthoringException('pending_operation', 'The tavern has an unresolved file operation.');
+    }
+    final snapshot = await backup_io.captureTavernBackup(
+      directory,
+      backupDatabase: _store.backupToFile,
+      createdAt: _clock(),
+    );
+    // The ZIP only needs its immutable snapshot. Resume normal work now,
+    // but keep other backups and maintenance out until ZIP cleanup finishes.
+    _resumeStore();
+    try {
       return await snapshot.writeZip(File(destinationPath));
     } finally {
-      try {
-        await snapshot?.dispose();
-      } finally {
-        _backupInProgress = false;
-      }
+      await snapshot.dispose();
     }
-  }
+  });
 
   static Future<void> _validateBackupStaging(Directory staging, int sourceSchemaVersion) async {
     await ChatStore.validateBackup(File('${staging.path}/tavern.sqlite3'), sourceSchemaVersion: sourceSchemaVersion);
@@ -6949,11 +6957,13 @@ String _macroChatIdentity(
   StoredNode? node,
 }) {
   if (state['stChatId'] case final String value) return value;
-  final own = _map(_map(chat.metadata['dshgo'])['chatJsonl']);
+  // A regeneration target can carry the entire previous request alongside
+  // its import provenance. The macro only needs to read the provenance.
+  final own = _readMap(_readMap(chat.metadata['dshgo'])['chatJsonl']);
   final files = own['files'] is List<Object?>
       ? (own['files']! as List<Object?>).whereType<Map<String, Object?>>()
       : const Iterable<Map<String, Object?>>.empty();
-  final nodeOwn = _map(_map(node?.extra['dshgo'])['chatJsonl']);
+  final nodeOwn = _readMap(_readMap(node?.extra['dshgo'])['chatJsonl']);
   final originalName = nodeOwn['sourceFileName'];
   Map<String, Object?>? file = files.where((item) => item['key'] == sourceFile).firstOrNull;
   file ??= files.where((item) => originalName is String && item['fileName'] == originalName).firstOrNull;
@@ -6965,14 +6975,14 @@ String _macroChatIdentity(
         .firstOrNull;
   }
   if (file != null) {
-    final header = _map(file['header']);
-    final originalMetadata = _map(header['chat_metadata']);
+    final header = _readMap(file['header']);
+    final originalMetadata = _readMap(header['chat_metadata']);
     if (originalMetadata['main_chat'] case final String identity) return identity;
-    final label = _map(_map(originalMetadata['dshgo'])['chatJsonl'])['sourceFileName'] ?? file['fileName'];
+    final label = _readMap(_readMap(originalMetadata['dshgo'])['chatJsonl'])['sourceFileName'] ?? file['fileName'];
     if (label is String) return _chatLabel(label);
   }
   if (metadata['main_chat'] case final String identity) return identity;
-  final oldMetadata = _map(_map(nodeOwn['sourceHeader'])['chat_metadata']);
+  final oldMetadata = _readMap(_readMap(nodeOwn['sourceHeader'])['chat_metadata']);
   if (oldMetadata['main_chat'] case final String identity) return identity;
   if (originalName is String) return _chatLabel(originalName);
   return sourceFile == null ? chat.id : _chatLabel(sourceFile);
