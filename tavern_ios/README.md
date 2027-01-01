@@ -9,7 +9,7 @@ cd tavern_ios
 python3 prepare.py
 flutter pub get --enforce-lockfile
 flutter gen-l10n
-flutter test test/channel_test.dart
+flutter test
 flutter build ios --release --no-codesign --no-pub
 ```
 
